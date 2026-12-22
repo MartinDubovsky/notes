@@ -1,0 +1,193 @@
+package store
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"notes/internal/auth"
+)
+
+func open(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "a b%?.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func user(t *testing.T, s *Store, name string) string {
+	t.Helper()
+	l := &Link{ID: auth.NewID()}
+	if err := s.CreateLink(t.Context(), auth.HashToken(auth.NewToken()), l, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	u := &User{ID: auth.NewID(), Username: name, PassHash: "x"}
+	if err := s.AcceptInvite(t.Context(), l.ID, u); err != nil {
+		t.Fatal(err)
+	}
+	return u.ID
+}
+
+func note(id, title string) *Note {
+	return &Note{ID: id, Title: title, Kind: "text", Color: "default", Items: []Item{}, Labels: []string{}, CreatedAt: 5}
+}
+
+func TestReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "n.db")
+	s, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, _ := s.Epoch(t.Context())
+	s.Close()
+	s, err = Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if e2, _ := s.Epoch(t.Context()); e1 == "" || e1 != e2 {
+		t.Errorf("epoch %q then %q", e1, e2)
+	}
+}
+
+func TestPutNoteConflict(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	u := user(t, s, "a")
+	id := auth.NewID()
+	n, err := s.PutNote(ctx, u, 0, note(id, "one"))
+	if err != nil || n.Rev != 1 {
+		t.Fatalf("%+v, %v", n, err)
+	}
+	if n, err = s.PutNote(ctx, u, 1, note(id, "two")); err != nil || n.Rev != 2 || n.CreatedAt != 5 {
+		t.Fatalf("%+v, %v", n, err)
+	}
+	if n, err = s.PutNote(ctx, u, 1, note(id, "two")); err != nil || n.Rev != 2 {
+		t.Fatalf("a retry with the same content must succeed: %+v, %v", n, err)
+	}
+	n, err = s.PutNote(ctx, u, 1, note(id, "three"))
+	if !errors.Is(err, ErrConflict) || n.Title != "two" {
+		t.Fatalf("stale write: %+v, %v", n, err)
+	}
+	if _, _, err := s.DeleteNote(ctx, u, id, 1); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale delete: %v", err)
+	}
+	if _, _, err := s.DeleteNote(ctx, u, id, 2); err != nil {
+		t.Fatal(err)
+	}
+	if n, err = s.PutNote(ctx, u, 3, note(id, "four")); !errors.Is(err, ErrConflict) || !n.Deleted {
+		t.Fatalf("write to a deleted note: %+v, %v", n, err)
+	}
+}
+
+func TestUsersAreIsolated(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	a, b := user(t, s, "a"), user(t, s, "b")
+	id := auth.NewID()
+	s.PutNote(ctx, a, 0, note(id, "secret"))
+	if _, err := s.Note(ctx, b, id); !errors.Is(err, ErrNotFound) {
+		t.Errorf("b reads the note of a: %v", err)
+	}
+	if n, err := s.PutNote(ctx, b, 0, note(id, "own")); err != nil || n.Rev != 1 {
+		t.Errorf("the same id must be free for b: %v", err)
+	}
+	if n, _ := s.Note(ctx, a, id); n.Title != "secret" {
+		t.Error("b changed the note of a")
+	}
+	if err := s.DeleteUser(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.Note(ctx, b, id); n == nil || n.Title != "own" {
+		t.Error("deleting a touched b")
+	}
+}
+
+func TestChanges(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	u := user(t, s, "a")
+	ids := []string{auth.NewID(), auth.NewID(), auth.NewID()}
+	for _, id := range ids {
+		s.PutNote(ctx, u, 0, note(id, id))
+	}
+	s.PutLabel(ctx, u, &Label{ID: auth.NewID(), Name: "práca"})
+	seen, since := map[string]int{}, int64(0)
+	for range 5 {
+		c, err := s.Changes(ctx, u, since, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range c.Notes {
+			seen[n.ID]++
+		}
+		since = c.Seq
+		if !c.More {
+			break
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("saw %d notes", len(seen))
+	}
+	s.DeleteNote(ctx, u, ids[0], 1)
+	c, _ := s.Changes(ctx, u, since, 100)
+	if len(c.Notes) != 1 || !c.Notes[0].Deleted || c.Notes[0].Title != "" || len(c.Labels) != 0 {
+		t.Errorf("after a delete: %+v", c)
+	}
+}
+
+func TestFilesQuotaAndTrash(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	u := user(t, s, "a")
+	id := auth.NewID()
+	s.PutNote(ctx, u, 0, note(id, "x"))
+	f := &File{UserID: u, ID: auth.NewID(), NoteID: id, Name: "a", Size: 60}
+	n, err := s.AddFile(ctx, f, 100)
+	if err != nil || len(n.Files) != 1 || n.Rev != 1 {
+		t.Fatalf("%+v, %v", n, err)
+	}
+	if _, err := s.AddFile(ctx, f, 100); !errors.Is(err, ErrExists) {
+		t.Errorf("same id twice: %v", err)
+	}
+	if _, err := s.AddFile(ctx, &File{UserID: u, ID: auth.NewID(), NoteID: id, Size: 50}, 100); !errors.Is(err, ErrQuota) {
+		t.Errorf("over quota: %v", err)
+	}
+	old := note(id, "x")
+	old.TrashedAt = 1000
+	s.PutNote(ctx, u, 1, old)
+	files, err := s.PurgeTrash(ctx, 2000)
+	if err != nil || len(files) != 1 || files[0].ID != f.ID {
+		t.Fatalf("purge: %v, %v", files, err)
+	}
+	if n, _ := s.Note(ctx, u, id); !n.Deleted {
+		t.Error("the note is still there")
+	}
+}
+
+func TestLinksAreSingleUse(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	l := &Link{ID: auth.NewID()}
+	s.CreateLink(ctx, auth.HashToken("t"), l, time.Hour)
+	if err := s.AcceptInvite(ctx, l.ID, &User{ID: auth.NewID(), Username: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AcceptInvite(ctx, l.ID, &User{ID: auth.NewID(), Username: "b"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second use: %v", err)
+	}
+	old := &Link{ID: auth.NewID()}
+	s.CreateLink(ctx, auth.HashToken("old"), old, -time.Second)
+	if _, err := s.LinkByToken(ctx, auth.HashToken("old")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("expired link: %v", err)
+	}
+}
+
+func TestSecondFirstUserIsRefused(t *testing.T) {
+	s := open(t)
+	if err := s.CreateFirstUser(t.Context(), &User{ID: auth.NewID(), Username: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateFirstUser(t.Context(), &User{ID: auth.NewID(), Username: "b"}); !errors.Is(err, ErrExists) {
+		t.Errorf("%v", err)
+	}
+}

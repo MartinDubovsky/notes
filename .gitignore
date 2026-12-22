@@ -1,0 +1,9 @@
+/data/
+/backup/
+/notes
+.env
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+test-results/
+playwright-report/
