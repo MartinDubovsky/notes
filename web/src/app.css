@@ -1,0 +1,104 @@
+@font-face {
+  font-family: Sans; font-weight: 400 700; font-display: swap;
+  src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: Sans; font-weight: 400 700; font-display: swap;
+  src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: Display; font-weight: 200 800; font-display: swap;
+  src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: Display; font-weight: 200 800; font-display: swap;
+  src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@property --fold { syntax: '<length>'; inherits: true; initial-value: 0px; }
+
+:root {
+  color-scheme: light;
+  --bg: #e9edf4; --surface: #fff; --raised: #fff; --sunken: #dde3ed;
+  --ink: #18203a; --muted: #566079; --line: #cfd6e3; --hover: rgb(24 32 58 / .07); --press: rgb(24 32 58 / .12);
+  --accent: #c93a25; --accent-ink: #fff; --accent-soft: #fbdcd5; --ok: #1c7a4d; --warn-bg: #ffeec2; --warn-ink: #5c4200;
+  --shadow-1: 0 1px 2px rgb(24 32 58 / .08); --shadow-2: 0 6px 20px rgb(24 32 58 / .14); --shadow-3: 0 24px 64px rgb(24 32 58 / .28);
+  --scrim: rgb(24 32 58 / .38);
+  --c-default: #fff; --c-red: #ffd6cf; --c-orange: #ffdfbd; --c-yellow: #fdeea6; --c-green: #d5efca; --c-teal: #c3ebe5;
+  --c-blue: #cfe2ff; --c-purple: #e4daff; --c-pink: #ffd6e8; --c-brown: #eaddcf; --c-gray: #dce1ea;
+  --radius: 14px; --ease: cubic-bezier(.2, .8, .2, 1);
+  --sans: Sans, system-ui, sans-serif; --display: Display, Sans, system-ui, sans-serif;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #11141d; --surface: #1a1f2c; --raised: #222838; --sunken: #0c0f16;
+  --ink: #e9ecf5; --muted: #9ca6bf; --line: #2f374a; --hover: rgb(233 236 245 / .08); --press: rgb(233 236 245 / .14);
+  --accent: #ff7a63; --accent-ink: #2a0b05; --accent-soft: #472620; --ok: #6fd3a0; --warn-bg: #42350f; --warn-ink: #ffe39b;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .4); --shadow-2: 0 6px 20px rgb(0 0 0 / .5); --shadow-3: 0 24px 64px rgb(0 0 0 / .65);
+  --scrim: rgb(5 7 12 / .62);
+  --c-default: #1a1f2c; --c-red: #54251f; --c-orange: #52341a; --c-yellow: #483d12; --c-green: #21432b; --c-teal: #124541;
+  --c-blue: #1c3860; --c-purple: #3a2d63; --c-pink: #552542; --c-brown: #413529; --c-gray: #323949;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
+html:has(dialog:modal) { background: color-mix(in srgb, var(--bg), #18203a 38%); }
+html[data-theme='dark']:has(dialog:modal) { background: color-mix(in srgb, var(--bg), #05070c 62%); }
+body {
+  margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 400 1rem/1.5 var(--sans); font-synthesis: none;
+  -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; transition: background-color .25s;
+}
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.2; text-wrap: balance; }
+ul, ol { list-style: none; }
+button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+a { color: inherit; }
+textarea { resize: none; border: 0; background: none; outline: none; padding: 0; display: block; width: 100%; field-sizing: content; }
+::placeholder { color: var(--muted); opacity: 1; }
+:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+dialog { color: inherit; border: 0; padding: 0; max-width: none; max-height: none; }
+
+.icon-btn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; flex: none; color: inherit;
+  transition: background-color .15s, transform .15s var(--ease);
+}
+.icon-btn:active { transform: scale(.9); background: var(--press); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 42px; padding: .5rem 1.1rem; border-radius: 12px;
+  font-weight: 600; background: var(--hover); transition: background-color .15s, transform .15s var(--ease), filter .15s;
+}
+.btn:active { transform: scale(.97); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.danger { color: var(--accent); }
+@media (hover: hover) {
+  .icon-btn:hover:not(:disabled) { background: var(--hover); }
+  .btn:hover:not(:disabled) { background: var(--press); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+}
+.field { display: grid; gap: .35rem; }
+.field > :first-child { font-weight: 600; font-size: .9rem; }
+.field small, .hint { color: var(--muted); font-size: .875rem; }
+.input {
+  width: 100%; min-height: 46px; padding: .6rem .85rem; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface);
+  transition: border-color .15s;
+}
+.input:focus { border-color: var(--accent); outline: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The editor grows out of its card. Both pictures keep their size and are only cropped, so text never stretches. */
+::view-transition-group(*) { animation-duration: .34s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; }
+::view-transition-image-pair(note) { overflow: clip; border-radius: 16px; }
+::view-transition-old(note), ::view-transition-new(note) { width: 100%; height: 100%; object-fit: cover; object-position: top; overflow: clip; }
+::view-transition-old(note) { animation-duration: .16s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
