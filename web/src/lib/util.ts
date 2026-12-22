@@ -36,6 +36,14 @@ export interface Filter {
 export const emptyFilter = (): Filter => ({ text: '', kind: '', color: '' })
 export const filtering = (f: Filter) => f.text.trim() !== '' || f.kind !== '' || f.color !== ''
 
+/** Notes are replaced, never changed in place, so the prepared text stays right. */
+const prepared = new WeakMap<Note, string>()
+function haystack(n: Note): string {
+  let s = prepared.get(n)
+  if (s === undefined) prepared.set(n, (s = fold([n.title, n.body, ...n.items.map((i) => i.text), ...n.files.map((x) => x.name)].join('\n'))))
+  return s
+}
+
 /** Every word must occur somewhere in the note. Case and accents do not matter. */
 export function matches(n: Note, f: Filter, labels: string[], uploads: Pick<Upload, 'name' | 'kind'>[]): boolean {
   const files = [...n.files, ...uploads]
@@ -46,8 +54,8 @@ export function matches(n: Note, f: Filter, labels: string[], uploads: Pick<Uplo
   if (f.kind === 'file' && !files.some((x) => x.kind === 'file' || x.kind === 'video')) return false
   const words = fold(f.text).split(/\s+/).filter(Boolean)
   if (words.length === 0) return true
-  const hay = fold([n.title, n.body, ...n.items.map((i) => i.text), ...labels, ...files.map((x) => x.name)].join('\n'))
-  return words.every((w) => hay.includes(w))
+  const more = fold([...labels, ...uploads.map((x) => x.name)].join('\n'))
+  return words.every((w) => haystack(n).includes(w) || more.includes(w))
 }
 
 export type Piece = { text: string; href?: string }

@@ -28,7 +28,7 @@
   const pinned = $derived(view === 'trash' ? [] : app.visible.filter((n) => n.pinned))
   const others = $derived(view === 'trash' ? app.visible : app.visible.filter((n) => !n.pinned))
   const canCompose = $derived((view === 'notes' || view === 'label') && !app.searching)
-  const groupKey = $derived(`${view}/${app.route.label ?? ''}/${app.searching}`)
+  const groupKey = $derived(`${view}/${app.route.label ?? ''}`)
 
   const status = $derived.by((): { icon: IconName; text: string; bad?: boolean } => {
     if (app.sync === 'offline') return { icon: 'cloudoff', text: app.pending ? `${t('offline')} (${t('unsynced', { n: app.pending })})` : t('offline') }

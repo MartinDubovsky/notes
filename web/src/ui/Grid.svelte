@@ -8,7 +8,7 @@
 
   let { notes, rows, sortable, swipeable }: { notes: LocalNote[]; rows: boolean; sortable: boolean; swipeable: boolean } = $props()
 
-  const STEP = 60
+  const STEP = 24
   let grid: HTMLElement
   let width = $state(0)
   let limit = $state(STEP)
@@ -217,12 +217,15 @@
       <div class={['slot', { drag: drag?.id === n.id, swipe: swipe?.id === n.id && !swipe.leaving }]} data-id={n.id}
         style:width="{column}px" style:transform={place(n, i)} style:opacity={swipe?.id === n.id ? 1 - Math.min(0.75, Math.abs(swipe.x) / 260) : null} {@attach measure}
         onpointerdown={(e) => down(e, n)} onpointermove={move} onpointerup={up} onpointercancel={up}>
-        <div class="pop" in:scale={{ start: 0.94, duration: animate ? 240 : 0 }} out:fade={{ duration: 130 }}><Card note={n} /></div>
+        <div class="pop" in:scale={{ start: 0.94, duration: animate ? 240 : 0 }} out:fade={{ duration: app.searching ? 0 : 130 }}><Card note={n} /></div>
       </div>
     {/each}
   {/if}
 </div>
-{#if notes.length > limit}<div {@attach more}></div>{/if}
+{#if notes.length > limit}
+  <!-- A new element each time: an observer reports only changes, and one step may not fill the screen. -->
+  {#key limit}<div {@attach more}></div>{/key}
+{/if}
 
 <style>
   .grid { position: relative; width: 100%; }
