@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,6 +135,32 @@ func TestChanges(t *testing.T) {
 	c, _ := s.Changes(ctx, u, since, 100)
 	if len(c.Notes) != 1 || !c.Notes[0].Deleted || c.Notes[0].Title != "" || len(c.Labels) != 0 {
 		t.Errorf("after a delete: %+v", c)
+	}
+}
+
+func TestHugeNotesComeInParts(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	u := user(t, s, "a")
+	for range 50 {
+		n := note(auth.NewID(), "x")
+		n.Body = strings.Repeat("a", 200_000)
+		if _, err := s.PutNote(ctx, u, 0, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	total, since, parts := 0, int64(0), 0
+	for more := true; more; parts++ {
+		c, err := s.Changes(ctx, u, since, 500)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(c.Notes) > 25 {
+			t.Fatalf("%d notes in one answer", len(c.Notes))
+		}
+		total, since, more = total+len(c.Notes), c.Seq, c.More
+	}
+	if total != 50 || parts < 2 {
+		t.Errorf("%d notes in %d parts", total, parts)
 	}
 }
 

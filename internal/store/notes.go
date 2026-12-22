@@ -303,7 +303,10 @@ type Changes struct {
 	Labels []Label `json:"labels"`
 }
 
-// Changes returns what happened after since, at most limit notes at a time.
+// maxAnswer bounds the text in one answer, so that a few huge notes cannot exhaust the memory.
+const maxAnswer = 4 << 20
+
+// Changes returns what happened after since, at most limit notes and about maxAnswer bytes of text at a time.
 func (s *Store) Changes(ctx context.Context, userID string, since int64, limit int) (*Changes, error) {
 	c := &Changes{Notes: []*Note{}, Labels: []Label{}}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -319,20 +322,26 @@ func (s *Store) Changes(ctx context.Context, userID string, since int64, limit i
 		return nil, err
 	}
 	defer rows.Close()
+	size := 0
 	for rows.Next() {
+		if len(c.Notes) == limit || size > maxAnswer {
+			c.More, c.Seq = true, c.Notes[len(c.Notes)-1].Seq
+			break
+		}
 		n, err := scanNote(rows)
 		if err != nil {
 			return nil, err
+		}
+		size += len(n.Title) + len(n.Body)
+		for _, i := range n.Items {
+			size += len(i.Text)
 		}
 		c.Notes = append(c.Notes, n)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(c.Notes) > limit {
-		c.Notes, c.More = c.Notes[:limit], true
-		c.Seq = c.Notes[limit-1].Seq
-	}
+	rows.Close()
 	if err := addFiles(tx, userID, c.Notes); err != nil {
 		return nil, err
 	}

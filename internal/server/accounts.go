@@ -125,6 +125,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	name, ip := cleanName(in.Username), auth.IPKey(s.clientIP(r))
+	if !validName.MatchString(name) {
+		name = "" // nobody's name; keeps the keys of the limiters short
+	}
 	pair := name + "\x00" + ip
 	for _, l := range []struct {
 		l   *auth.Limiter

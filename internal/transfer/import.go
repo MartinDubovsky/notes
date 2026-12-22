@@ -28,8 +28,8 @@ var (
 const (
 	maxEntries   = 200_000
 	maxNoteJSON  = 8 << 20
-	maxIndexJSON = 256 << 20
-	maxAllJSON   = 256 << 20
+	maxIndexJSON = 128 << 20
+	maxAllJSON   = 128 << 20
 )
 
 type Limits struct{ File, Quota int64 }

@@ -14,6 +14,7 @@ services:
       NOTES_QUOTA_MB: ${NOTES_QUOTA_MB:-10240}
       NOTES_BACKUP_TIME: ${NOTES_BACKUP_TIME:-03:30}
       NOTES_BACKUP_RECIPIENT: ${NOTES_BACKUP_RECIPIENT:-}
+      GOMEMLIMIT: 800MiB
       TZ: ${TZ:-Europe/Bratislava}
     volumes:
       - data:/data
