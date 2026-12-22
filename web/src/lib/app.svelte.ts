@@ -99,6 +99,7 @@ class App {
     this.route = parseRoute(location.hash)
     addEventListener('popstate', (e) => void this.arrive((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition ?? false))
     addEventListener('online', () => void this.syncNow())
+    addEventListener('focus', () => void this.syncNow())
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void this.syncNow()
       else void this.engine?.flush().catch(() => {})

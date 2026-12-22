@@ -46,8 +46,10 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
+html:has(dialog:modal) { background: color-mix(in srgb, var(--bg), #18203a 38%); }
+html[data-theme='dark']:has(dialog:modal) { background: color-mix(in srgb, var(--bg), #05070c 62%); }
 body {
-  margin: 0; background: var(--bg); color: var(--ink); font: 400 1rem/1.5 var(--sans); font-synthesis: none;
+  margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 400 1rem/1.5 var(--sans); font-synthesis: none;
   -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; transition: background-color .25s;
 }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
@@ -81,7 +83,7 @@ dialog { color: inherit; border: 0; padding: 0; max-width: none; max-height: non
   .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 }
 .field { display: grid; gap: .35rem; }
-.field > span:first-child { font-weight: 600; font-size: .9rem; }
+.field > :first-child { font-weight: 600; font-size: .9rem; }
 .field small, .hint { color: var(--muted); font-size: .875rem; }
 .input {
   width: 100%; min-height: 46px; padding: .6rem .85rem; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface);

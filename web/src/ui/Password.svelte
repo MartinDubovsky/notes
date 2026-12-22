@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte'
 
   let { value = $bindable(), label, hint, fresh = false, focus = false }: { value: string; label: string; hint?: string; fresh?: boolean; focus?: boolean } = $props()
+  const id = $props.id()
   let shown = $state(false)
   let input: HTMLInputElement
   $effect(() => {
@@ -10,17 +11,17 @@
   })
 </script>
 
-<label class="field">
-  <span>{label}</span>
+<div class="field">
+  <label for={id}>{label}</label>
   <span class="wrap">
-    <input class="input" bind:this={input} bind:value type={shown ? 'text' : 'password'} required maxlength="256"
+    <input class="input" {id} bind:this={input} bind:value type={shown ? 'text' : 'password'} required maxlength="256" aria-describedby={hint ? `${id}-hint` : undefined}
       autocomplete={fresh ? 'new-password' : 'current-password'} autocapitalize="off" spellcheck="false" />
     <button type="button" class="icon-btn" aria-label={shown ? t('hidePassword') : t('showPassword')} onclick={() => (shown = !shown)}>
       <Icon name={shown ? 'eyeoff' : 'eye'} />
     </button>
   </span>
-  {#if hint}<small>{hint}</small>{/if}
-</label>
+  {#if hint}<small id="{id}-hint">{hint}</small>{/if}
+</div>
 
 <style>
   .wrap { position: relative; display: block; }

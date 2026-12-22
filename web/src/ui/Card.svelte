@@ -92,7 +92,7 @@
 <style>
   .card {
     --fold: 0px; position: relative; background: var(--fill); border-radius: var(--radius); overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-    clip-path: polygon(0 0, calc(100% - var(--fold)) 0, 100% var(--fold), 100% 100%, 0 100%); transition: --fold .32s var(--ease), background-color .25s;
+    clip-path: polygon(-30px -30px, calc(100% - var(--fold)) -30px, calc(100% - var(--fold)) 0, 100% var(--fold), calc(100% + 30px) var(--fold), calc(100% + 30px) calc(100% + 30px), -30px calc(100% + 30px)); transition: --fold .32s var(--ease), background-color .25s;
   }
   .pinned { --fold: 26px; }
   .away { visibility: hidden; }

@@ -1,0 +1,31 @@
+services:
+  notes:
+    build: .
+    image: notes
+    platform: linux/amd64
+    restart: unless-stopped
+    # Only this machine can reach the port. A reverse proxy with HTTPS stands in front, see README.
+    ports: ["127.0.0.1:${NOTES_PORT:-8080}:8080"]
+    environment:
+      NOTES_PUBLIC_URL: ${NOTES_PUBLIC_URL:-http://localhost:8080}
+      NOTES_PROXY_HOPS: ${NOTES_PROXY_HOPS:-0}
+      NOTES_MAX_UPLOAD_MB: ${NOTES_MAX_UPLOAD_MB:-100}
+      NOTES_MAX_IMPORT_MB: ${NOTES_MAX_IMPORT_MB:-2048}
+      NOTES_QUOTA_MB: ${NOTES_QUOTA_MB:-10240}
+      NOTES_BACKUP_TIME: ${NOTES_BACKUP_TIME:-03:30}
+      NOTES_BACKUP_RECIPIENT: ${NOTES_BACKUP_RECIPIENT:-}
+      TZ: ${TZ:-Europe/Bratislava}
+    volumes:
+      - data:/data
+      - ${NOTES_BACKUP_PATH:-backup}:/backup
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1g
+    stop_grace_period: 15s
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+volumes:
+  data:
+  backup:

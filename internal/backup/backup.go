@@ -54,6 +54,7 @@ type Manager struct {
 
 // New uses the given public key, or else the key in keyPath, which it creates on the first run.
 func New(dir, tmp, dataDir, keyPath, recipient string, st *store.Store, files *media.Files) (*Manager, error) {
+	os.MkdirAll(dir, 0o700) // when this fails, the first backup reports why
 	m := &Manager{dir: dir, tmp: tmp, dataDir: dataDir, st: st, files: files, now: time.Now}
 	if recipient != "" {
 		r, err := age.ParseX25519Recipient(recipient)

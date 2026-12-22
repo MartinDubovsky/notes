@@ -87,7 +87,7 @@
   main { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.25rem; }
   .slip {
     position: relative; width: min(400px, calc(100vw - 2.5rem)); padding: 2rem 1.75rem 1.75rem; display: grid; gap: .9rem; justify-items: start;
-    background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-2); clip-path: polygon(0 0, calc(100% - 44px) 0, 100% 44px, 100% 100%, 0 100%);
+    background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-2); clip-path: polygon(-30px -30px, calc(100% - 44px) -30px, calc(100% - 44px) 0, 100% 44px, calc(100% + 30px) 44px, calc(100% + 30px) calc(100% + 30px), -30px calc(100% + 30px));
   }
   .slip::after { content: ''; position: absolute; top: 0; right: 0; width: 44px; height: 44px; background: var(--accent); clip-path: polygon(0 0, 100% 100%, 0 100%); border-bottom-left-radius: 12px; }
   h1 { font-size: 1.75rem; }
