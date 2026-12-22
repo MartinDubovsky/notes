@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -364,23 +365,55 @@ func putLabel(tx *sql.Tx, userID string, l *Label) (err error) {
 	return err
 }
 
-// Import adds labels and notes in one transaction. Notes whose id the user already has, even deleted, are skipped.
-func (s *Store) Import(ctx context.Context, userID string, labels []Label, notes []*Note) (added map[string]bool, err error) {
-	added = map[string]bool{}
-	err = s.tx(ctx, func(tx *sql.Tx) error {
+func (s *Store) Labels(ctx context.Context, userID string) ([]Label, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, name, seq FROM labels WHERE user_id = ? AND deleted = 0 ORDER BY name", userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []Label
+	for rows.Next() {
+		var l Label
+		if err := rows.Scan(&l.ID, &l.Name, &l.Seq); err != nil {
+			return nil, err
+		}
+		list = append(list, l)
+	}
+	return list, rows.Err()
+}
+
+// Import adds labels and notes in one transaction. A note that is still there is skipped. One that was
+// deleted for good comes back under the id that next derives, so importing twice never makes duplicates.
+// It returns the id each added note got.
+func (s *Store) Import(ctx context.Context, userID string, labels []Label, notes []*Note, next func(string) string) (map[string]string, error) {
+	added := map[string]string{}
+	err := s.tx(ctx, func(tx *sql.Tx) error {
 		for i := range labels {
 			if err := putLabel(tx, userID, &labels[i]); err != nil {
 				return err
 			}
 		}
 		for _, n := range notes {
-			var exists bool
-			if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM notes WHERE user_id = ? AND id = ?)", userID, n.ID).Scan(&exists); err != nil {
-				return err
+			given, live := n.ID, false
+			for {
+				var deleted bool
+				err := tx.QueryRow("SELECT deleted FROM notes WHERE user_id = ? AND id = ?", userID, n.ID).Scan(&deleted)
+				if errors.Is(err, sql.ErrNoRows) {
+					break
+				}
+				if err != nil {
+					return err
+				}
+				if !deleted {
+					live = true
+					break
+				}
+				n.ID = next(n.ID)
 			}
-			if exists {
+			if live {
 				continue
 			}
+			var err error
 			if n.Seq, err = nextSeq(tx, userID); err != nil {
 				return err
 			}
@@ -388,7 +421,7 @@ func (s *Store) Import(ctx context.Context, userID string, labels []Label, notes
 			if err := writeNote(tx, userID, n); err != nil {
 				return err
 			}
-			added[n.ID] = true
+			added[given] = n.ID
 		}
 		return nil
 	})
@@ -456,6 +489,27 @@ func (s *Store) DeleteFile(ctx context.Context, userID, id string) (*Note, error
 		return err
 	})
 	return out, err
+}
+
+// ActiveNotes lists every note that is not deleted for good, newest position first.
+func (s *Store) ActiveNotes(ctx context.Context, userID string) ([]*Note, error) {
+	var all []*Note
+	for since := int64(0); ; {
+		c, err := s.Changes(ctx, userID, since, 500)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range c.Notes {
+			if !n.Deleted {
+				all = append(all, n)
+			}
+		}
+		if since = c.Seq; !c.More {
+			break
+		}
+	}
+	slices.SortStableFunc(all, func(a, b *Note) int { return cmp.Compare(b.Position, a.Position) })
+	return all, nil
 }
 
 // AllFiles lists every attachment, for backups and for finding orphans on disk.

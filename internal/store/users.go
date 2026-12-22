@@ -223,6 +223,17 @@ func (s *Store) DeleteSession(ctx context.Context, userID, id string) error {
 	return affected(s.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND id = ?", userID, id))
 }
 
+// EndAllSessions signs everyone out and cancels all links, for use after a restore.
+func (s *Store) EndAllSessions(ctx context.Context) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM sessions"); err != nil {
+			return err
+		}
+		_, err := tx.Exec("DELETE FROM links")
+		return err
+	})
+}
+
 // Link is a single-use link: an invitation, or a password reset when UserID is set.
 type Link struct {
 	ID        string `json:"id"`
