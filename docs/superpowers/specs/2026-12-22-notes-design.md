@@ -1,4 +1,4 @@
-# Lístok – návrh vlastnej aplikácie na poznámky
+# Notes – návrh vlastnej aplikácie na poznámky
 
 Stav: schválené v konverzácii 22. 12. 2026.
 
