@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -50,11 +51,19 @@ func (s *Server) putNote(w http.ResponseWriter, r *http.Request, ses *session) e
 		Base int64
 		Note store.Note
 	}
-	if err := decode(w, r, 2<<20, &in); err != nil {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err != nil {
 		return err
 	}
-	in.Note.ID = id
-	if err := in.Note.Normalize(auth.ValidID); err != nil {
+	if err := func() error {
+		s.parsing <- struct{}{}
+		defer func() { <-s.parsing }()
+		if json.Unmarshal(body, &in) != nil {
+			return errBad
+		}
+		in.Note.ID = id
+		return in.Note.Normalize(auth.ValidID)
+	}(); err != nil {
 		return err
 	}
 	n, err := s.st.PutNote(r.Context(), ses.user.ID, in.Base, &in.Note)
@@ -254,7 +263,9 @@ func (s *Server) importZip(w http.ResponseWriter, r *http.Request, ses *session)
 		return err
 	}
 	// From here on the import finishes even when the browser goes away.
-	rep, err := transfer.Import(context.WithoutCancel(r.Context()), s.st, s.files, ses.user.ID, tmp, size,
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Hour)
+	defer cancel()
+	rep, err := transfer.Import(ctx, s.st, s.files, ses.user.ID, tmp, size,
 		transfer.Limits{File: s.cfg.MaxUpload, Quota: s.cfg.Quota})
 	switch {
 	case errors.Is(err, transfer.ErrNotZip):

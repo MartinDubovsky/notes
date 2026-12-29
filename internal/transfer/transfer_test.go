@@ -3,13 +3,16 @@ package transfer
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -55,13 +58,9 @@ func (e *env) load(user string, b []byte) (*Report, error) {
 }
 
 func (e *env) notes(user string) map[string]*store.Note {
-	list, err := e.st.ActiveNotes(e.t.Context(), user)
-	if err != nil {
-		e.t.Fatal(err)
-	}
 	m := map[string]*store.Note{}
-	for _, n := range list {
-		m[n.Title] = n
+	if err := e.st.EachNote(e.t.Context(), user, func(n *store.Note) error { m[n.Title] = n; return nil }); err != nil {
+		e.t.Fatal(err)
 	}
 	return m
 }
@@ -211,5 +210,67 @@ func TestBadArchives(t *testing.T) {
 	rep, err := e.load(u, big)
 	if err != nil || rep.Files != 0 || len(rep.Missing) != 1 {
 		t.Errorf("%+v, %v", rep, err)
+	}
+}
+
+// Small archives that used to unfold into gigabytes of memory.
+func TestArchiveBombs(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("a")
+	const start = `{"app":"notes","version":1,"labels":[],"notes":[`
+	entry := append([]byte("PK\x01\x02"), make([]byte, 42)...)
+	count := maxDirectory/len(entry) + 100_000
+	end := binary.LittleEndian.AppendUint16([]byte("PK\x05\x06\x00\x00\x00\x00"), uint16(count))
+	end = binary.LittleEndian.AppendUint16(end, uint16(count))
+	end = binary.LittleEndian.AppendUint32(end, uint32(count*len(entry)))
+	end = append(end, 0, 0, 0, 0, 0, 0)
+	for name, c := range map[string]struct {
+		zip  []byte
+		want error
+	}{
+		"empty notes":   {pack(t, map[string]string{"notes.json": start + strings.Repeat("{},", 2_000_000) + "{}]}"}), ErrNoNotes},
+		"empty items":   {pack(t, map[string]string{"notes.json": start + `{"items":[` + strings.Repeat("{},", 4_000_000) + "{}]}]}"}), ErrNoNotes},
+		"cut short":     {pack(t, map[string]string{"notes.json": start + `{"id":"`}), ErrNoNotes},
+		"other program": {pack(t, map[string]string{"notes.json": `{"app":"x","version":1,"notes":[]}`}), ErrNoNotes},
+		"entries":       {append(bytes.Repeat(entry, count), end...), ErrNotZip},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if _, err := e.load(u, c.zip); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+		runtime.ReadMemStats(&after)
+		if got := (after.TotalAlloc - before.TotalAlloc) >> 20; got > 600 {
+			t.Errorf("%s: allocated %d MB", name, got)
+		}
+	}
+}
+
+// Attachments that fail must not keep an import running without end.
+func TestDamagedAttachmentsAreBounded(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("a")
+	var at []string
+	files := map[string]string{}
+	for i := range 40 {
+		name := fmt.Sprintf("%d.bin", i)
+		at = append(at, fmt.Sprintf(`{"filePath":%q}`, name))
+		files["K/"+name] = strings.Repeat("0", 1<<20)
+	}
+	files["K/a.json"] = `{"isTrashed":false,"title":"A","createdTimestampUsec":1400000000000000,"attachments":[` + strings.Join(at, ",") + `]}`
+	rep, err := e.load(u, pack(t, files)) // 40 MB into a quota of 16
+	if err != nil || rep.Files != 16 || !rep.OverQuota || len(rep.Missing) != 24 {
+		t.Errorf("%+v, %v", rep, err)
+	}
+}
+
+func TestExportWithoutLabels(t *testing.T) {
+	e := newEnv(t)
+	for i, labels := range []string{"null", "[]"} { // the first form comes from earlier versions
+		zip := pack(t, map[string]string{"notes.json": `{"app":"notes","version":1,"exportedAt":"2026-12-22T00:00:00Z","labels":` + labels +
+			`,"notes":[{"id":"` + auth.NewID() + `","title":"A","kind":"text","color":"default","files":[]}]}`})
+		if rep, err := e.load(e.user(fmt.Sprint("u", i)), zip); err != nil || rep.Notes != 1 || rep.Source != "notes" {
+			t.Errorf("labels %s: %+v, %v", labels, rep, err)
+		}
 	}
 }

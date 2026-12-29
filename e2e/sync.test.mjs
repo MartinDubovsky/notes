@@ -57,6 +57,23 @@ test('two devices', async (t) => {
     await card(a, 'Zlúčené').getByText('nové telo').waitFor()
   })
 
+  await step('signing a lost device out removes its copy of the notes', async () => {
+    const lost = await device(browser)
+    await signIn(lost, server)
+    await card(lost, 'Zlúčené').waitFor()
+    await synced(lost)
+    const names = () => lost.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
+    assert.equal((await names()).length, 1)
+    const id = await lost.evaluate(async () => (await (await fetch('/api/sessions')).json()).find((s) => s.current).id)
+    assert.equal(await a.evaluate(async (id) => (await fetch(`/api/sessions/${id}`, { method: 'DELETE' })).status, id), 200)
+    await refresh(lost)
+    await lost.getByRole('button', { name: 'Prihlásiť sa' }).waitFor()
+    for (let i = 0; i < 30 && (await names()).length; i++) await lost.waitForTimeout(100)
+    assert.deepEqual(await names(), [])
+    assert.deepEqual(lost.problems, [])
+    await lost.context().close()
+  })
+
   await step('an ended session keeps unsent edits until the next sign-in', async () => {
     await b.context().setOffline(true)
     await write(b, 'Čaká', 'na prihlásenie')

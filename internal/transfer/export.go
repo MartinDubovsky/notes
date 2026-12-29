@@ -23,22 +23,18 @@ const (
 	appVersion = 1
 )
 
+// index is the start of notes.json. The array "notes" follows.
 type index struct {
 	App        string        `json:"app"`
 	Version    int           `json:"version"`
 	ExportedAt time.Time     `json:"exportedAt"`
 	Labels     []store.Label `json:"labels"`
-	Notes      []*store.Note `json:"notes"`
 }
 
 func filePath(f *store.File) string { return "files/" + f.ID + "/" + f.Name }
 
 // Export writes notes.json for a later import, one Markdown file for each note and all attachments.
 func Export(ctx context.Context, st *store.Store, files *media.Files, userID string, w io.Writer) error {
-	notes, err := st.ActiveNotes(ctx, userID)
-	if err != nil {
-		return err
-	}
 	labels, err := st.Labels(ctx, userID)
 	if err != nil {
 		return err
@@ -57,15 +53,30 @@ func Export(ctx context.Context, st *store.Store, files *media.Files, userID str
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(out)
-	enc.SetIndent("", " ")
-	if err := enc.Encode(index{appName, appVersion, now.UTC(), labels, notes}); err != nil {
+	// Note by note, so that the export of a large account does not need a large memory.
+	head, err := json.Marshal(index{appName, appVersion, now.UTC(), labels})
+	if err != nil {
 		return err
 	}
-	for _, n := range notes {
-		if err := ctx.Err(); err != nil {
+	if _, err := fmt.Fprintf(out, "%s,\"notes\":[", head[:len(head)-1]); err != nil {
+		return err
+	}
+	sep := "\n"
+	if err := st.EachNote(ctx, userID, func(n *store.Note) error {
+		b, err := json.Marshal(n)
+		if err != nil {
 			return err
 		}
+		_, err = fmt.Fprintf(out, "%s%s", sep, b)
+		sep = ",\n"
+		return err
+	}); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(out, "\n]}\n"); err != nil {
+		return err
+	}
+	if err := st.EachNote(ctx, userID, func(n *store.Note) error {
 		at := time.UnixMilli(n.UpdatedAt)
 		out, err := create(markdownName(n), zip.Deflate, at)
 		if err != nil {
@@ -79,6 +90,9 @@ func Export(ctx context.Context, st *store.Store, files *media.Files, userID str
 				return err
 			}
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	return z.Close()
 }

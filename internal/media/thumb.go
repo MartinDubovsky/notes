@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
@@ -17,7 +18,7 @@ import (
 
 const (
 	thumbSide  = 800
-	maxDecoded = 200 << 20 // bytes of memory one decoded picture may take
+	maxDecoded = 256 << 20 // bytes of memory one decoded picture may take
 )
 
 var errPicture = errors.New("picture cannot be decoded safely")
@@ -30,18 +31,30 @@ type picture struct {
 	thumb         []byte
 }
 
-// dimensions reads only the header.
-func dimensions(r io.ReadSeeker) (image.Config, int, error) {
-	cfg, _, err := image.DecodeConfig(r)
+// dimensions reads only the header. perPixel is the memory that decoding takes for each pixel.
+func dimensions(r io.ReadSeeker) (cfg image.Config, perPixel int64, turn int, err error) {
+	cfg, format, err := image.DecodeConfig(r)
 	if err != nil {
-		return cfg, 0, err
+		return cfg, 0, 0, err
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return cfg, 0, err
+		return cfg, 0, 0, err
+	}
+	perPixel = bytesPerPixel(cfg.ColorModel)
+	if format == "jpeg" {
+		if cfg.ColorModel != color.YCbCrModel && cfg.ColorModel != color.GrayModel {
+			perPixel = 8 // four channels, or a second copy for the conversion to RGB
+		}
+		if !baseline(bufio.NewReader(r)) {
+			perPixel += 16 // the decoder keeps four bytes for each pixel of up to four channels
+		}
+		if _, err := r.Seek(0, io.SeekStart); err != nil {
+			return cfg, 0, 0, err
+		}
 	}
 	head := make([]byte, 256<<10)
 	n, _ := io.ReadFull(r, head)
-	return cfg, orientation(head[:n]), nil
+	return cfg, perPixel, orientation(head[:n]), nil
 }
 
 func inspect(r io.ReadSeeker) (p picture, err error) {
@@ -50,7 +63,7 @@ func inspect(r io.ReadSeeker) (p picture, err error) {
 			err = errPicture
 		}
 	}()
-	cfg, turn, err := dimensions(r)
+	cfg, perPixel, turn, err := dimensions(r)
 	if err != nil {
 		return p, err
 	}
@@ -58,7 +71,7 @@ func inspect(r io.ReadSeeker) (p picture, err error) {
 	if turn >= 5 {
 		p.width, p.height = p.height, p.width
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height)*bytesPerPixel(cfg.ColorModel) > maxDecoded {
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height)*perPixel > maxDecoded {
 		return p, errPicture
 	}
 	decoding <- struct{}{}
@@ -84,6 +97,34 @@ func inspect(r io.ReadSeeker) (p picture, err error) {
 	}
 	p.thumb = buf.Bytes()
 	return p, err
+}
+
+// baseline reports whether a JPEG certainly is not progressive. A progressive one of a few
+// hundred bytes can make the decoder take a gigabyte. Anything unusual counts as progressive.
+func baseline(r *bufio.Reader) bool {
+	if _, err := r.Discard(2); err != nil {
+		return false
+	}
+	for {
+		var h [4]byte
+		if _, err := io.ReadFull(r, h[:]); err != nil || h[0] != 0xff {
+			return false
+		}
+		size := int(binary.BigEndian.Uint16(h[2:]))
+		switch m := h[1]; {
+		case m == 0xc0 || m == 0xc1:
+			return true
+		case m == 0xc4 || m == 0xdb || m == 0xdd || m == 0xfe || m >= 0xe0 && m <= 0xef: // tables, comments, metadata
+		default:
+			return false
+		}
+		if size < 2 {
+			return false
+		}
+		if _, err := r.Discard(size - 2); err != nil {
+			return false
+		}
+	}
 }
 
 func bytesPerPixel(m color.Model) int64 {

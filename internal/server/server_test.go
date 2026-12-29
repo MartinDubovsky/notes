@@ -3,6 +3,7 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
@@ -384,6 +385,7 @@ func TestFiles(t *testing.T) {
 	big := strings.Repeat("x", 1<<20+1)
 	c.want(413, "POST", "/api/notes/"+id+"/files/"+auth.NewID()+"?name=a", big)
 	req := httptest.NewRequest("POST", "/api/notes/"+id+"/files/"+auth.NewID()+"?name=a", io.MultiReader(strings.NewReader(big))) // no length
+	req.Host = "notes.test"
 	req.Header.Set("Cookie", c.cookie)
 	w := httptest.NewRecorder()
 	a.s.ServeHTTP(w, req)
@@ -420,6 +422,7 @@ func TestInterruptedUpload(t *testing.T) {
 	c := a.admin()
 	id := c.note("x")
 	req := httptest.NewRequest("POST", "/api/notes/"+id+"/files/"+auth.NewID()+"?name=a", &broken{})
+	req.Host = "notes.test"
 	req.Header.Set("Cookie", c.cookie)
 	w := httptest.NewRecorder()
 	a.s.ServeHTTP(w, req)
@@ -506,5 +509,47 @@ func TestAnonymousAccess(t *testing.T) {
 		for _, p := range routes[m] {
 			a.client("10.0.0.9").want(401, m, p, "{}")
 		}
+	}
+}
+
+func TestForeignHostName(t *testing.T) {
+	a := newApp(t)
+	for host, want := range map[string]int{
+		"notes.test": 200, "NOTES.test:443": 200, "localhost:8080": 200, "127.0.0.1:8080": 200, "[::1]:8080": 200, "notes:8080": 200, "192.168.1.5": 200,
+		"evil.example.com": 421, "notes.test.evil.com:8080": 421, "127.0.0.1.evil.com": 421,
+	} {
+		for _, path := range []string{"/api/status", "/"} {
+			req := httptest.NewRequest("GET", path, nil)
+			req.Host = host
+			w := httptest.NewRecorder()
+			a.s.ServeHTTP(w, req)
+			if w.Code != want {
+				t.Errorf("%s%s: %d, want %d", host, path, w.Code, want)
+			}
+		}
+	}
+}
+
+func TestCostlyRequestsAreBounded(t *testing.T) {
+	s := slots{used: map[string]int{}}
+	var free []func()
+	for range perUser {
+		release, err := s.take(t.Context(), "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		free = append(free, release)
+	}
+	full, cancel := context.WithTimeout(t.Context(), 120*time.Millisecond)
+	defer cancel()
+	if _, err := s.take(full, "a"); err == nil {
+		t.Error("one more got in")
+	}
+	if _, err := s.take(t.Context(), "b"); err != nil {
+		t.Errorf("another account has to wait: %v", err)
+	}
+	time.AfterFunc(80*time.Millisecond, free[0])
+	if _, err := s.take(t.Context(), "a"); err != nil {
+		t.Errorf("a free place was not used: %v", err)
 	}
 }

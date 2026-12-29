@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,42 @@ type Server struct {
 
 	uploads   sync.Map      // attachment ids being written
 	importing chan struct{} // one import at a time
+	parsing   chan struct{} // notes being parsed, which can take many times their size
+	busy      slots
+}
+
+// slots bounds how many costly requests of one account run at once.
+type slots struct {
+	mu   sync.Mutex
+	used map[string]int
+}
+
+// perUser leaves room for a few devices: each of them sends one request after another.
+const perUser = 6
+
+func (s *slots) take(ctx context.Context, userID string) (release func(), err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for {
+		s.mu.Lock()
+		if s.used[userID] < perUser {
+			s.used[userID]++
+			s.mu.Unlock()
+			return func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.used[userID]--; s.used[userID] == 0 {
+					delete(s.used, userID)
+				}
+			}, nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, tooMany(10 * time.Second)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 func New(ctx context.Context, cfg *config.Config, st *store.Store, files *media.Files, bk *backup.Manager, web fs.FS) (*Server, error) {
@@ -51,6 +88,8 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, files *media.
 		codes:     auth.NewLimiter(10, 5*time.Minute),
 		confirm:   auth.NewLimiter(10, time.Minute),
 		importing: make(chan struct{}, 1),
+		parsing:   make(chan struct{}, 2),
+		busy:      slots{used: map[string]int{}},
 	}
 	var err error
 	// An unknown user name costs the same time as a wrong password.
@@ -109,6 +148,17 @@ func (s *Server) routes(static http.Handler) (http.Handler, error) {
 			return h(w, r, ses)
 		})
 	}
+	// costly is for requests that take memory or disk space while they run.
+	costly := func(pattern string, h authed) {
+		user(pattern, func(w http.ResponseWriter, r *http.Request, ses *session) error {
+			release, err := s.busy.take(r.Context(), ses.user.ID)
+			if err != nil {
+				return err
+			}
+			defer release()
+			return h(w, r, ses)
+		})
+	}
 	admin := func(pattern string, h authed) {
 		user(pattern, func(w http.ResponseWriter, r *http.Request, ses *session) error {
 			if !ses.user.Admin {
@@ -132,16 +182,16 @@ func (s *Server) routes(static http.Handler) (http.Handler, error) {
 	user("POST /api/totp/enable", s.totpEnable)
 	user("POST /api/totp/disable", s.totpDisable)
 
-	user("GET /api/sync", s.sync)
-	user("PUT /api/notes/{id}", s.putNote)
+	costly("GET /api/sync", s.sync)
+	costly("PUT /api/notes/{id}", s.putNote)
 	user("DELETE /api/notes/{id}", s.deleteNote)
 	user("PUT /api/labels/{id}", s.putLabel)
 	user("DELETE /api/labels/{id}", s.deleteLabel)
-	user("POST /api/notes/{id}/files/{fid}", s.upload)
+	costly("POST /api/notes/{id}/files/{fid}", s.upload)
 	user("GET /api/files/{fid}", s.getFile)
 	user("DELETE /api/files/{fid}", s.deleteFile)
-	user("GET /api/export", s.export)
-	user("POST /api/import", s.importZip)
+	costly("GET /api/export", s.export)
+	costly("POST /api/import", s.importZip)
 
 	admin("GET /api/admin/users", s.users)
 	admin("POST /api/admin/invites", s.invite)
@@ -169,7 +219,21 @@ func (s *Server) routes(static http.Handler) (http.Handler, error) {
 		slog.Warn("cross-origin request refused", "ip", s.clientIP(r), "path", r.URL.Path)
 		s.finish(w, r, errForbidden)
 	}))
-	return s.headers(guard.Handler(mux)), nil
+	return s.headers(s.ownHost(guard.Handler(mux))), nil
+}
+
+// ownHost refuses other domain names. Without this a foreign website could point its own name at this
+// server and talk to it from a visitor's browser (DNS rebinding). Such a name always has a dot and is not an address.
+func (s *Server) ownHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := (&url.URL{Host: r.Host}).Hostname()
+		if !strings.EqualFold(host, s.cfg.PublicURL.Hostname()) && strings.Contains(host, ".") && net.ParseIP(host) == nil {
+			slog.Warn("request for another host name refused, see NOTES_PUBLIC_URL", "ip", s.clientIP(r), "host", host)
+			http.Error(w, "This host name does not match NOTES_PUBLIC_URL.", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) indexCSP() string {

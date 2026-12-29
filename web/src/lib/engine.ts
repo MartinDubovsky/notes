@@ -348,7 +348,7 @@ export class Engine {
       if (!(err instanceof ApiError)) throw err
       if (err.status === 409 && err.body.note) this.receive(err.body.note as Note)
       else if (err.status === 404 && sent.dirty === REMOVED) this.forget(sent.id)
-      else if (err.status === 400 || err.status === 413) {
+      else if (err.status === 400 || err.status === 413 || err.status === 507) {
         const cur = this.notes.get(sent.id)
         if (cur?.ver === sent.ver) this.set({ ...cur, failed: err.code })
       } else throw err

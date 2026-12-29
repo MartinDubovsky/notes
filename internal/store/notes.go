@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -70,7 +69,29 @@ const (
 	maxTime   = 1 << 45 // the year 3084, in milliseconds
 )
 
+// What one account may store besides attachments. Nobody gets near this by writing.
+// Without a limit one account could fill the disk for all.
+var (
+	maxText   int64 = 128 << 20 // bytes in all notes together
+	maxRows   int64 = 200_000   // notes, including the traces of deleted ones
+	maxTags   int64 = 10_000    // labels, likewise
+	maxStored int64 = 50_000    // attachments
+)
+
 var ErrInvalid = errors.New("invalid note")
+
+// checkText refuses to go on once the account holds too much text.
+func checkText(tx *sql.Tx, userID string) error {
+	var rows, size int64
+	if err := tx.QueryRow(`SELECT count(*), COALESCE(SUM(octet_length(title) + octet_length(body) + octet_length(items)), 0)
+		FROM notes WHERE user_id = ?`, userID).Scan(&rows, &size); err != nil {
+		return err
+	}
+	if rows > maxRows || size > maxText {
+		return ErrQuota
+	}
+	return nil
+}
 
 // Normalize checks the limits and fills empty lists.
 func (n *Note) Normalize(validID func(string) bool) error {
@@ -216,10 +237,24 @@ func (s *Store) PutNote(ctx context.Context, userID string, base int64, n *Note)
 		if n.Seq, err = nextSeq(tx, userID); err != nil {
 			return err
 		}
+		if err := writeNote(tx, userID, n); err != nil {
+			return err
+		}
 		out = n
-		return writeNote(tx, userID, n)
+		if cur != nil && n.size() <= cur.size() { // making a note shorter always works
+			return nil
+		}
+		return checkText(tx, userID)
 	})
 	return out, err
+}
+
+func (n *Note) size() int {
+	size := len(n.Title) + len(n.Body)
+	for _, i := range n.Items {
+		size += len(i.ID) + len(i.Text) + 50
+	}
+	return size
 }
 
 // DeleteNote leaves a tombstone, so that other devices learn about it, and returns the files to remove from disk.
@@ -332,10 +367,7 @@ func (s *Store) Changes(ctx context.Context, userID string, since int64, limit i
 		if err != nil {
 			return nil, err
 		}
-		size += len(n.Title) + len(n.Body)
-		for _, i := range n.Items {
-			size += len(i.Text)
-		}
+		size += n.size()
 		c.Notes = append(c.Notes, n)
 	}
 	if err := rows.Err(); err != nil {
@@ -371,7 +403,17 @@ func putLabel(tx *sql.Tx, userID string, l *Label) (err error) {
 	_, err = tx.Exec(`INSERT INTO labels VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(user_id, id) DO UPDATE SET name = excluded.name, seq = excluded.seq, deleted = excluded.deleted`,
 		userID, l.ID, l.Name, l.Seq, l.Deleted)
-	return err
+	if err != nil {
+		return err
+	}
+	var rows int64
+	if err := tx.QueryRow("SELECT count(*) FROM labels WHERE user_id = ?", userID).Scan(&rows); err != nil {
+		return err
+	}
+	if rows > maxTags {
+		return ErrQuota
+	}
+	return nil
 }
 
 func (s *Store) Labels(ctx context.Context, userID string) ([]Label, error) {
@@ -432,7 +474,7 @@ func (s *Store) Import(ctx context.Context, userID string, labels []Label, notes
 			}
 			added[given] = n.ID
 		}
-		return nil
+		return checkText(tx, userID)
 	})
 	return added, err
 }
@@ -449,15 +491,15 @@ func (s *Store) AddFile(ctx context.Context, f *File, quota int64) (*Note, error
 			return ErrNotFound
 		}
 		var exists bool
-		var used int64
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM files WHERE user_id = ? AND id = ?), (SELECT COALESCE(SUM(size), 0) FROM files WHERE user_id = ?)",
-			f.UserID, f.ID, f.UserID).Scan(&exists, &used); err != nil {
+		var count, used int64
+		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM files WHERE user_id = ? AND id = ?), count(*), COALESCE(SUM(size), 0) FROM files WHERE user_id = ?",
+			f.UserID, f.ID, f.UserID).Scan(&exists, &count, &used); err != nil {
 			return err
 		}
 		if exists {
 			return ErrExists
 		}
-		if used+f.Size > quota {
+		if used+f.Size > quota || count >= maxStored {
 			return ErrQuota
 		}
 		f.CreatedAt = nowMS()
@@ -500,25 +542,27 @@ func (s *Store) DeleteFile(ctx context.Context, userID, id string) (*Note, error
 	return out, err
 }
 
-// ActiveNotes lists every note that is not deleted for good, newest position first.
-func (s *Store) ActiveNotes(ctx context.Context, userID string) ([]*Note, error) {
-	var all []*Note
+// EachNote calls f for every note that is not deleted for good. It holds only a few megabytes at a time.
+func (s *Store) EachNote(ctx context.Context, userID string, f func(*Note) error) error {
+	seen := map[string]bool{} // a note changed in the meantime would come twice
 	for since := int64(0); ; {
 		c, err := s.Changes(ctx, userID, since, 500)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, n := range c.Notes {
-			if !n.Deleted {
-				all = append(all, n)
+			if n.Deleted || seen[n.ID] {
+				continue
+			}
+			seen[n.ID] = true
+			if err := f(n); err != nil {
+				return err
 			}
 		}
 		if since = c.Seq; !c.More {
-			break
+			return nil
 		}
 	}
-	slices.SortStableFunc(all, func(a, b *Note) int { return cmp.Compare(b.Position, a.Position) })
-	return all, nil
 }
 
 // AllFiles lists every attachment, for backups and for finding orphans on disk.

@@ -56,6 +56,7 @@ test('accounts', async (t) => {
     const secret = await page.locator('.setup code').textContent()
     await page.getByLabel('Kód z aplikácie').fill(totp(secret))
     await page.getByRole('button', { name: 'Potvrdiť' }).click()
+    await page.locator('.codes code span').first().waitFor()
     codes = await page.locator('.codes code span').allTextContents()
     assert.equal(codes.length, 10)
 
