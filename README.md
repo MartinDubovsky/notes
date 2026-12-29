@@ -92,10 +92,20 @@ Pôvodné dáta sa nemažú, presunú sa do priečinka `before-restore-…` vo z
 
 ## Údržba
 
-Aktualizácia (po stiahnutí novej verzie zdrojových kódov):
+Aktualizuj aspoň raz mesačne, aj keď sa zdrojové kódy nezmenili. Zostavenie si vždy stiahne najnovšie opravené Go.
 
 ```bash
-docker compose build --pull && docker compose up -d
+git pull
+```
+
+```bash
+docker compose up -d --build
+```
+
+S Caddy namiesto druhého príkazu, aby sa aktualizoval aj on:
+
+```bash
+docker compose -f compose.yaml -f compose.caddy.yaml pull caddy && docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
 ```
 
 Zabudnuté heslo správcu alebo stratený telefón s overovacou aplikáciou. Príkaz vypíše odkaz na nové heslo:
@@ -109,19 +119,22 @@ Ostatné nastavenia sú v [.env.example](.env.example).
 ## Zabezpečenie
 
 - Obraz obsahuje jediný program a nič iné: žiadny shell, balíčkovač ani systémové knižnice. Beží ako neprivilegovaný používateľ,
-  s koreňom iba na čítanie, bez Linux capabilities a s jediným portom. Von sa sám nikdy nepripája.
+  s koreňom iba na čítanie, bez Linux capabilities a s jediným portom. Von sa nikdy nepripája a sieť kontajnera mu to ani nedovolí.
 - Heslá: Argon2id, najmenej 12 znakov. Dvojfaktorové overenie s obnovovacími kódmi, obmedzenie pokusov, zoznam prihlásených zariadení.
 - Nedá sa voľne registrovať. Prvý účet chráni kód z logu, ďalšie vznikajú jednorazovou pozvánkou.
 - Prísna Content Security Policy s Trusted Types, žiadny cudzí obsah ani písma z iných serverov, ochrana pred požiadavkami z cudzích stránok.
+- Odpovedá iba na vlastnej adrese z `NOTES_PUBLIC_URL`, na `localhost` a na číselných adresách. Iné doménové meno odmietne chybou 421.
+- Jeden účet nemôže zahltiť server: obmedzené sú súbežné požiadavky, pamäť na spracovanie obrázkov a archívov, prílohy aj objem textu (128 MB).
 - Nahrané súbory sa rozoznávajú podľa obsahu. V prehliadači sa zobrazia len bezpečné formáty, HTML a SVG sa dajú iba stiahnuť.
 - Zálohy sú šifrované formátom [age](https://age-encryption.org).
 
 Čo to nerobí: poznámky na serveri nie sú šifrované pred jeho správcom. Kto ovláda server alebo jeho disk, vie ich čítať.
 Ak ti ide o krádež disku, zašifruj ho na úrovni systému. Kópia poznámok je aj v prehliadači každého prihláseného zariadenia, odhlásenie ju vymaže.
+Ak stratíš telefón, odhlás ho v Nastaveniach zo zoznamu zariadení. Kópia sa zmaže, keď sa telefón najbližšie pripojí. Dovtedy ju chráni iba zámok telefónu.
 
 ## Vývoj
 
-Go 1.27 a Node 22.
+Go 1.27 a Node 26.
 
 ```bash
 cd web && npm ci && npm run check && npm test && npm run build

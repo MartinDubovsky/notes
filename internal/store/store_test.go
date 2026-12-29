@@ -218,3 +218,64 @@ func TestSecondFirstUserIsRefused(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+func TestTextLimits(t *testing.T) {
+	text, rows, tags, stored := maxText, maxRows, maxTags, maxStored
+	t.Cleanup(func() { maxText, maxRows, maxTags, maxStored = text, rows, tags, stored })
+	maxText, maxRows, maxTags, maxStored = 1000, 3, 1, 1
+	s, ctx := open(t), t.Context()
+	u, other := user(t, s, "a"), user(t, s, "b")
+	id := auth.NewID()
+	if _, err := s.PutNote(ctx, u, 0, note(id, strings.Repeat("x", 900))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutNote(ctx, u, 1, note(id, strings.Repeat("x", 1100))); !errors.Is(err, ErrQuota) {
+		t.Errorf("longer: %v", err)
+	}
+	if n, _ := s.Note(ctx, u, id); n.Rev != 1 || len(n.Title) != 900 {
+		t.Error("a refused change was kept")
+	}
+	if _, err := s.Import(ctx, u, nil, []*Note{note(auth.NewID(), strings.Repeat("x", 200))}, nil); !errors.Is(err, ErrQuota) {
+		t.Errorf("import: %v", err)
+	}
+	maxText = 500
+	if _, err := s.PutNote(ctx, u, 1, note(id, strings.Repeat("x", 800))); err != nil {
+		t.Errorf("shorter must work even over the limit: %v", err)
+	}
+	if _, err := s.PutNote(ctx, other, 0, note(id, "x")); err != nil {
+		t.Errorf("another account: %v", err)
+	}
+	maxText = 1000
+	for i := range 3 {
+		if _, err := s.PutNote(ctx, u, 0, note(auth.NewID(), "x")); errors.Is(err, ErrQuota) != (i == 2) {
+			t.Errorf("note %d: %v", i, err)
+		}
+	}
+	for i := range 2 {
+		if err := s.PutLabel(ctx, u, &Label{ID: auth.NewID(), Name: "x"}); errors.Is(err, ErrQuota) != (i == 1) {
+			t.Errorf("label %d: %v", i, err)
+		}
+		if _, err := s.AddFile(ctx, &File{UserID: u, ID: auth.NewID(), NoteID: id}, 100); errors.Is(err, ErrQuota) != (i == 1) {
+			t.Errorf("file %d: %v", i, err)
+		}
+	}
+}
+
+func TestPasswordChangeCancelsResetLinks(t *testing.T) {
+	s, ctx := open(t), t.Context()
+	u := user(t, s, "a")
+	for name, act := range map[string]func() error{
+		"password": func() error { return s.SetPassword(ctx, u, "y", "") },
+		"disable":  func() error { return s.SetDisabled(ctx, u, true) },
+	} {
+		if err := s.CreateLink(ctx, auth.HashToken(name), &Link{ID: auth.NewID(), UserID: u}, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if err := act(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.LinkByToken(ctx, auth.HashToken(name)); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: the link still works, %v", name, err)
+		}
+	}
+}

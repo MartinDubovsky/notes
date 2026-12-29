@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
+	"math"
 	"path"
 	"strconv"
 	"strings"
@@ -23,6 +25,7 @@ import (
 var (
 	ErrNotZip  = errors.New("not a ZIP file")
 	ErrNoNotes = errors.New("no notes found")
+	errIndex   = errors.New("not an export of this application")
 )
 
 const (
@@ -30,7 +33,22 @@ const (
 	maxNoteJSON  = 8 << 20
 	maxIndexJSON = 128 << 20
 	maxAllJSON   = 128 << 20
+	maxDirectory = 48 << 20 // bytes of the table of contents in a ZIP
+	maxAttached  = 1_000    // attachments of one note
 )
+
+// boundedReader stops reading after left bytes. A ZIP may list tens of millions of entries, which would all go to memory.
+type boundedReader struct {
+	io.ReaderAt
+	left int64
+}
+
+func (b *boundedReader) ReadAt(p []byte, off int64) (int, error) {
+	if b.left -= int64(len(p)); b.left < 0 {
+		return 0, ErrNotZip
+	}
+	return b.ReaderAt.ReadAt(p, off)
+}
 
 type Limits struct{ File, Quota int64 }
 
@@ -61,25 +79,28 @@ type importer struct {
 
 // Import reads a Google Takeout archive or this application's own export. It never writes under a name from the archive.
 func Import(ctx context.Context, st *store.Store, files *media.Files, userID string, r io.ReaderAt, size int64, lim Limits) (*Report, error) {
-	z, err := zip.NewReader(r, size)
+	bounded := &boundedReader{r, maxDirectory}
+	z, err := zip.NewReader(bounded, size)
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, ErrNotZip
 	}
 	if len(z.File) > maxEntries {
 		return nil, ErrNotZip
 	}
+	bounded.left = math.MaxInt64
 	existing, err := st.Labels(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	im := &importer{byName: map[string]string{}, report: Report{Missing: []string{}}}
+	byName := map[string]string{}
 	for _, l := range existing {
-		im.byName[strings.ToLower(l.Name)] = l.ID
+		byName[strings.ToLower(l.Name)] = l.ID
 	}
-	if ix := readIndex(z); ix != nil {
+	im := &importer{byName: maps.Clone(byName), report: Report{Missing: []string{}}}
+	if f := findIndex(z); f != nil && im.own(f, z) == nil {
 		im.report.Source = "notes"
-		im.own(ix, z)
 	} else {
+		*im = importer{byName: byName, report: Report{Missing: []string{}}}
 		im.report.Source = "keep"
 		im.keep(z)
 	}
@@ -94,10 +115,15 @@ func Import(ctx context.Context, st *store.Store, files *media.Files, userID str
 	rep := &im.report
 	rep.Notes, rep.Labels = len(added), len(im.labels)
 	rep.Skipped = len(im.notes) - len(added)
+	tried := uint64(0)
 	for _, p := range im.files {
 		noteID, ok := added[p.noteID]
 		if !ok {
 			continue
+		}
+		// Damaged entries do not count towards the quota, but they must not keep the server busy for ever either.
+		if tried += p.entry.UncompressedSize64; tried > uint64(lim.Quota) {
+			rep.OverQuota = true
 		}
 		if rep.OverQuota {
 			im.missing(p.name)
@@ -139,7 +165,7 @@ func storeFile(ctx context.Context, st *store.Store, files *media.Files, userID 
 	}
 	defer in.Close()
 	rec := &store.File{UserID: userID, ID: p.id, NoteID: p.noteID, Name: p.name}
-	if err := files.Save(rec, in, p.mime, lim.File); err != nil {
+	if err := files.Save(rec, in, p.mime, int64(p.entry.UncompressedSize64)); err != nil {
 		return err
 	}
 	if _, err := st.AddFile(ctx, rec, lim.Quota); err != nil {
@@ -170,16 +196,92 @@ func readJSON(f *zip.File, limit int64, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-func readIndex(z *zip.Reader) *index {
+func findIndex(z *zip.Reader) *zip.File {
 	for _, f := range z.File {
 		if f.Name == indexName {
-			var ix index
-			if readJSON(f, maxIndexJSON, &ix) == nil && ix.App == appName && ix.Version == appVersion {
-				return &ix
-			}
+			return f
 		}
 	}
 	return nil
+}
+
+// readIndex takes notes.json apart piece by piece: a tiny archive can hold millions of empty notes.
+// It calls label and note for each element, and note with nil for one that is too large.
+func readIndex(r io.Reader, label func(*store.Label), note func(*store.Note)) error {
+	d := json.NewDecoder(io.LimitReader(r, maxIndexJSON))
+	each := func(f func(json.RawMessage) error) error {
+		t, err := d.Token()
+		if err == nil && t == nil { // null, from an account without labels
+			return nil
+		}
+		if err != nil || t != json.Delim('[') {
+			return errors.Join(errIndex, err)
+		}
+		for n := 0; d.More(); n++ {
+			var raw json.RawMessage
+			if err := d.Decode(&raw); err != nil {
+				return err
+			}
+			if n >= maxEntries {
+				return errIndex
+			}
+			if err := f(raw); err != nil {
+				return err
+			}
+		}
+		_, err = d.Token()
+		return err
+	}
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return errors.Join(errIndex, err)
+	}
+	app, version := "", 0
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return err
+		}
+		if (key == "labels" || key == "notes") && (app != appName || version != appVersion) {
+			return errIndex
+		}
+		switch key {
+		case "app":
+			err = d.Decode(&app)
+		case "version":
+			err = d.Decode(&version)
+		case "labels":
+			err = each(func(raw json.RawMessage) error {
+				var l store.Label
+				if len(raw) > 4<<10 {
+					return errIndex
+				}
+				err := json.Unmarshal(raw, &l)
+				label(&l)
+				return err
+			})
+		case "notes":
+			err = each(func(raw json.RawMessage) error {
+				if len(raw) > maxNoteJSON {
+					note(nil)
+					return nil
+				}
+				var n store.Note
+				if err := json.Unmarshal(raw, &n); err != nil {
+					return err
+				}
+				note(&n)
+				return nil
+			})
+		default:
+			var skip json.RawMessage
+			err = d.Decode(&skip)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err := d.Token()
+	return err
 }
 
 // label returns the id for a name, which it creates when the user has no such label yet.
@@ -206,18 +308,21 @@ func (im *importer) add(n *store.Note) bool {
 	return true
 }
 
-func (im *importer) own(ix *index, z *zip.Reader) {
+func (im *importer) own(file *zip.File, z *zip.Reader) error {
 	entries := map[string]*zip.File{}
 	for _, f := range z.File {
 		entries[f.Name] = f
 	}
-	names := map[string]string{}
-	for _, l := range ix.Labels {
-		names[l.ID] = l.Name
+	r, err := file.Open()
+	if err != nil {
+		return err
 	}
-	for _, n := range ix.Notes {
-		if n == nil {
-			continue
+	defer r.Close()
+	names := map[string]string{}
+	return readIndex(r, func(l *store.Label) { names[l.ID] = l.Name }, func(n *store.Note) {
+		if n == nil || len(n.Files) > maxAttached {
+			im.report.Failed++
+			return
 		}
 		attached := n.Files
 		var labels []string
@@ -228,7 +333,7 @@ func (im *importer) own(ix *index, z *zip.Reader) {
 		}
 		n.Labels = labels
 		if !im.add(n) {
-			continue
+			return
 		}
 		for i := range attached {
 			f := &attached[i]
@@ -239,7 +344,7 @@ func (im *importer) own(ix *index, z *zip.Reader) {
 			}
 			im.files = append(im.files, pending{n.ID, f.ID, f.Name, f.Mime, e})
 		}
-	}
+	})
 }
 
 type keepNote struct {
@@ -308,7 +413,7 @@ func (im *importer) keep(z *zip.Reader) {
 		if !im.add(n) {
 			continue
 		}
-		for i, a := range k.Attachments {
+		for i, a := range k.Attachments[:min(len(k.Attachments), maxAttached)] {
 			full := strings.ToLower(path.Join(path.Dir(f.Name), path.Base(a.FilePath)))
 			e := entries[full]
 			if e == nil { // Takeout often says .jpeg and ships .jpg

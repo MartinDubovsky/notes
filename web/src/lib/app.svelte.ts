@@ -137,6 +137,7 @@ class App {
     if (this.engine && this.user?.id !== user.id) {
       await this.engine.close()
       this.engine = undefined
+      if ('caches' in globalThis) await caches.delete(MEDIA_CACHE)
     }
     this.user = user
     localStorage.setItem(LAST, JSON.stringify(user))
@@ -222,6 +223,7 @@ class App {
       this.expired = true
       this.sync = 'idle'
       this.phase = 'login'
+      void this.connect() // removes the copy on this device, for example when a lost phone was signed out
       return
     }
     this.sync = s

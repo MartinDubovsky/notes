@@ -34,7 +34,7 @@ export const sk = {
   dropHere: 'Pusti súbory sem', tooBig: 'Súbor „{name}“ je väčší ako {max}.',
   synced: 'Všetko uložené', syncing: 'Synchronizuje sa', offline: 'Offline, zmeny sa odošlú neskôr', syncError: 'Synchronizácia zlyhala', unsynced: { one: '{n} zmena čaká', few: '{n} zmeny čakajú', many: '{n} zmeny čaká', other: '{n} zmien čaká' } as Entry,
   conflict: '{title} (iná verzia)', conflictUntitled: 'Iná verzia poznámky', conflictToast: 'Poznámka sa medzitým zmenila inde. Obe verzie ostali uložené.',
-  noteFailed: 'Server túto poznámku odmietol, pravdepodobne je príliš dlhá.',
+  noteFailed: 'Server túto poznámku odmietol. Je príliš dlhá alebo sa minulo miesto pre text.',
   updateReady: 'Je pripravená nová verzia', reload: 'Načítať',
   username: 'Používateľské meno', password: 'Heslo', newPassword: 'Nové heslo', currentPassword: 'Súčasné heslo', passwordHint: 'Aspoň 12 znakov. Dobre funguje pár náhodných slov.',
   showPassword: 'Ukázať heslo', hidePassword: 'Skryť heslo', code: 'Kód z aplikácie', codeHint: 'Šesť číslic z overovacej aplikácie alebo obnovovací kód.',
@@ -57,7 +57,7 @@ export const sk = {
   importTitle: 'Import', importText: 'Vyber ZIP z Google Takeout (služba Keep) alebo export z tejto aplikácie. Opakovaný import nič nezdvojí.', importHow: 'Ako získam súbor z Google Keep?',
   importSteps: 'Otvor takeout.google.com, zruš všetky služby okrem Keep, zvoľ formát ZIP a stiahni archív. Rozbaľovať ho netreba.',
   importButton: 'Vybrať ZIP', importUploading: 'Nahráva sa {part} %', importWorking: 'Spracúva sa…', importDone: 'Import je hotový',
-  importNotes: 'Nové poznámky', importFiles: 'Prílohy', importLabels: 'Nové štítky', importSkipped: 'Už existovali', importFailed: 'Nedali sa načítať', importMissing: 'Prílohy, ktoré chýbajú alebo sú príliš veľké:', importQuota: 'Miesto pre prílohy sa minulo, časť ich chýba.',
+  importNotes: 'Nové poznámky', importFiles: 'Prílohy', importLabels: 'Nové štítky', importSkipped: 'Už existovali', importFailed: 'Nedali sa načítať', importMissing: 'Prílohy, ktoré chýbajú alebo sú príliš veľké:', importQuota: 'Miesto na serveri sa minulo, časť ich chýba.',
   exportTitle: 'Export', exportText: 'ZIP s poznámkami v Markdowne, úplnými údajmi v JSON a všetkými prílohami.', exportButton: 'Stiahnuť export', exportUnsynced: 'Najprv sa musia odoslať čakajúce zmeny.',
   invite: 'Pozvať používateľa', inviteLink: 'Odkaz platí 7 dní a iba raz. Pošli ho bezpečnou cestou.', resetLink: 'Odkaz platí 24 hodín a iba raz.', admin: 'správca', disabled: 'zablokovaný', you: 'ty',
   disable: 'Zablokovať', enable: 'Odblokovať', resetPassword: 'Obnoviť heslo', deleteUser: 'Odstrániť účet', deleteUserAsk: 'Účet {name} aj so všetkými poznámkami sa natrvalo odstráni.', openLinks: 'Nepoužité odkazy', linkInvite: 'Pozvánka', linkReset: 'Obnova hesla: {name}', expires: 'platí do {when}', revoke: 'Zrušiť odkaz',
@@ -66,7 +66,7 @@ export const sk = {
   backupKey: 'Kľúč k zálohám', backupKeyText: 'Bez neho sa záloha po strate servera nedá obnoviť. Ulož si ho do správcu hesiel.', backupKeyShow: 'Zobraziť kľúč', backupKeyWarn: 'Kľúč k zálohám ešte nemáš odložený.', backupKeyElsewhere: 'Súkromný kľúč je uložený mimo servera.',
   err_offline: 'Server neodpovedá. Skontroluj pripojenie.', err_login: 'Meno alebo heslo nesedí.', err_code_wrong: 'Kód nesedí alebo už bol použitý.', err_password_wrong: 'Heslo nesedí.', err_password_length: 'Heslo musí mať aspoň 12 znakov.',
   err_password_weak: 'Také heslo sa dá ľahko uhádnuť. Skús pár náhodných slov.', err_username_invalid: 'Meno môže mať 2 až 64 znakov: malé písmená bez diakritiky, číslice, bodku, pomlčku.', err_username_taken: 'Také meno už existuje.', err_setup_code: 'Inštalačný kód nesedí. Nájdeš ho v logu kontajnera.',
-  err_link_invalid: 'Odkaz už neplatí. Požiadaj správcu o nový.', err_slow_down: 'Priveľa pokusov. Skús to o {wait} s.', err_too_large: 'Súbor je príliš veľký.', err_quota: 'Miesto pre prílohy sa minulo.', err_not_zip: 'Toto nie je ZIP. Pri exporte z Google zvoľ formát ZIP.', err_no_notes: 'V archíve nie sú žiadne poznámky.',
+  err_link_invalid: 'Odkaz už neplatí. Požiadaj správcu o nový.', err_slow_down: 'Priveľa pokusov. Skús to o {wait} s.', err_too_large: 'Súbor je príliš veľký.', err_quota: 'Miesto na serveri sa minulo.', err_not_zip: 'Toto nie je ZIP. Pri exporte z Google zvoľ formát ZIP.', err_no_notes: 'V archíve nie sú žiadne poznámky.',
   err_busy: 'Práve beží iný import. Skús to o chvíľu.', err_forbidden: 'Na toto nemáš oprávnenie.', err_not_found: 'Už to neexistuje.', err_internal: 'Na serveri nastala chyba. Podrobnosti sú v logu.', err_storage: 'Prehliadač nedovolí ukladať dáta. Vypni súkromné okno alebo uvoľni miesto.',
 } satisfies Record<string, Entry>
 
@@ -105,7 +105,7 @@ export const en: Record<Key, Entry> = {
   dropHere: 'Drop files here', tooBig: '“{name}” is larger than {max}.',
   synced: 'Everything saved', syncing: 'Syncing', offline: 'Offline, changes will be sent later', syncError: 'Sync failed', unsynced: { one: '{n} change waiting', other: '{n} changes waiting' },
   conflict: '{title} (other version)', conflictUntitled: 'Other version of a note', conflictToast: 'This note changed elsewhere in the meantime. Both versions are saved.',
-  noteFailed: 'The server refused this note. It is probably too long.',
+  noteFailed: 'The server refused this note. It is too long or there is no space left for text.',
   updateReady: 'A new version is ready', reload: 'Reload',
   username: 'User name', password: 'Password', newPassword: 'New password', currentPassword: 'Current password', passwordHint: 'At least 12 characters. A few random words work well.',
   showPassword: 'Show password', hidePassword: 'Hide password', code: 'Code from your app', codeHint: 'Six digits from your authenticator app, or a recovery code.',
@@ -137,6 +137,6 @@ export const en: Record<Key, Entry> = {
   backupKey: 'Backup key', backupKeyText: 'Without it a backup cannot be restored after you lose the server. Keep it in your password manager.', backupKeyShow: 'Show key', backupKeyWarn: 'You have not saved the backup key yet.', backupKeyElsewhere: 'The private key is kept outside the server.',
   err_offline: 'The server does not answer. Check your connection.', err_login: 'Wrong name or password.', err_code_wrong: 'The code is wrong or was already used.', err_password_wrong: 'Wrong password.', err_password_length: 'The password needs at least 12 characters.',
   err_password_weak: 'That password is easy to guess. Try a few random words.', err_username_invalid: 'Use 2 to 64 characters: small letters without accents, digits, dot, hyphen.', err_username_taken: 'That name is taken.', err_setup_code: 'Wrong setup code. You find it in the container log.',
-  err_link_invalid: 'This link no longer works. Ask the administrator for a new one.', err_slow_down: 'Too many attempts. Try again in {wait} s.', err_too_large: 'The file is too large.', err_quota: 'There is no space left for attachments.', err_not_zip: 'This is not a ZIP. Choose the ZIP format when you export from Google.', err_no_notes: 'There are no notes in the archive.',
+  err_link_invalid: 'This link no longer works. Ask the administrator for a new one.', err_slow_down: 'Too many attempts. Try again in {wait} s.', err_too_large: 'The file is too large.', err_quota: 'There is no space left on the server.', err_not_zip: 'This is not a ZIP. Choose the ZIP format when you export from Google.', err_no_notes: 'There are no notes in the archive.',
   err_busy: 'Another import is running. Try again in a moment.', err_forbidden: 'You are not allowed to do this.', err_not_found: 'It no longer exists.', err_internal: 'The server had an error. Details are in its log.', err_storage: 'The browser does not allow storing data. Leave the private window or free some space.',
 }

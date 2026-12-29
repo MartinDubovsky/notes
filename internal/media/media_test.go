@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -151,4 +152,37 @@ func FuzzOrientation(f *testing.F) {
 			t.Fatal(o)
 		}
 	})
+}
+
+// A progressive JPEG of a few bytes used to make the decoder take a gigabyte.
+func TestProgressiveBomb(t *testing.T) {
+	jpg := func(sof byte, side int) []byte {
+		b := []byte{0xff, 0xd8, 0xff, 0xdb, 0, 67, 0}
+		b = append(b, bytes.Repeat([]byte{1}, 64)...)
+		b = append(b, 0xff, sof, 0, 17, 8, byte(side>>8), byte(side), byte(side>>8), byte(side), 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0)
+		b = append(b, 0xff, 0xc4, 0, 20, 0, 1)
+		b = append(b, make([]byte, 16)...)
+		b = append(b, 0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 0, 0)
+		return append(b, make([]byte, 64)...)
+	}
+	for _, c := range []struct {
+		sof      byte
+		side     int
+		perPixel int64
+	}{{0xc0, 8100, 3}, {0xc2, 8100, 19}, {0xc2, 3000, 19}} {
+		_, per, _, err := dimensions(bytes.NewReader(jpg(c.sof, c.side)))
+		if err != nil || per != c.perPixel {
+			t.Errorf("%x: %d bytes for a pixel, %v", c.sof, per, err)
+		}
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f, r := files(t), rec("bomb.jpg")
+	if err := f.Save(r, bytes.NewReader(jpg(0xc2, 8100)), "image/jpeg", 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if got := (after.TotalAlloc - before.TotalAlloc) >> 20; got > 50 || r.Thumb || r.Width != 8100 {
+		t.Errorf("allocated %d MB, %+v", got, r)
+	}
 }

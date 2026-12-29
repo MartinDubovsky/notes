@@ -91,13 +91,16 @@ func (s *Store) Users(ctx context.Context) ([]*User, error) {
 	return users, rows.Err()
 }
 
-// SetPassword changes the password and ends every session except keep.
+// SetPassword changes the password, ends every session except keep and cancels reset links.
 func (s *Store) SetPassword(ctx context.Context, userID, hash, keep string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error { return setPassword(tx, userID, hash, keep) })
 }
 
 func setPassword(tx *sql.Tx, userID, hash, keep string) error {
 	if err := affected(tx.Exec("UPDATE users SET pass_hash = ? WHERE id = ?", hash, userID)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM links WHERE user_id = ?", userID); err != nil {
 		return err
 	}
 	_, err := tx.Exec("DELETE FROM sessions WHERE user_id = ? AND id <> ?", userID, keep)
@@ -109,7 +112,13 @@ func (s *Store) SetDisabled(ctx context.Context, userID string, disabled bool) e
 		if err := affected(tx.Exec("UPDATE users SET disabled = ? WHERE id = ?", disabled, userID)); err != nil {
 			return err
 		}
-		_, err := tx.Exec("DELETE FROM sessions WHERE user_id = ? AND ?", userID, disabled)
+		if !disabled {
+			return nil
+		}
+		if _, err := tx.Exec("DELETE FROM links WHERE user_id = ?", userID); err != nil {
+			return err
+		}
+		_, err := tx.Exec("DELETE FROM sessions WHERE user_id = ?", userID)
 		return err
 	})
 }
@@ -299,9 +308,6 @@ func (s *Store) AcceptInvite(ctx context.Context, linkID string, u *User) error 
 func (s *Store) AcceptReset(ctx context.Context, linkID, userID, hash string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := affected(tx.Exec("DELETE FROM links WHERE id = ? AND user_id = ? AND expires_at > ?", linkID, userID, nowMS())); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("DELETE FROM links WHERE user_id = ?", userID); err != nil {
 			return err
 		}
 		if err := disableTOTP(tx, userID); err != nil {
