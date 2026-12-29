@@ -1,6 +1,6 @@
 services:
   notes:
-    build: .
+    build: {context: ., pull: true} # always the newest patched Go and Node
     image: notes
     platform: linux/amd64
     restart: unless-stopped
@@ -26,6 +26,12 @@ services:
     mem_limit: 1g
     stop_grace_period: 15s
     logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    networks: [private]
+
+networks:
+  # The application never connects anywhere. Without address translation it could not even if it wanted to.
+  private:
+    driver_opts: {com.docker.network.bridge.enable_ip_masquerade: "false"}
 
 volumes:
   data:
